@@ -1,0 +1,4 @@
+interface:
+  display_name: "SEO 运营总控"
+  short_description: "汇总数据新鲜度、异常与人工审批任务并生成SEO运营队列"
+  default_prompt: "使用 $seo-ops-orchestrator 检查依赖并运行一次只读独立站 SEO 工作流，最后只给我 1—5 个优先动作，不要修改网站。"
