@@ -56,9 +56,9 @@ def main() -> int:
     ops_output = output_root / "ops"
     output_root.mkdir(parents=True, exist_ok=True)
 
-    skill_root = Path(__file__).resolve().parents[2]
-    technical_script = skill_root / "seo-technical-health-auditor/scripts/run_audit.py"
-    content_script = skill_root / "seo-content-opportunity-engine/scripts/build_content_backlog.py"
+    skill_root = Path(__file__).resolve().parents[1]
+    technical_script = skill_root / "modules/technical/scripts/run_audit.py"
+    content_script = skill_root / "modules/content/scripts/build_content_backlog.py"
     ops_script = Path(__file__).resolve().parent / "build_ops_queue.py"
     for required in [technical_script, content_script, ops_script]:
         if not required.exists():

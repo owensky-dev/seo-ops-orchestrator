@@ -1,20 +1,15 @@
 ---
 name: seo-ops-orchestrator
-description: Orchestrate a read-only independent-site SEO workflow across seo-gsc-ga4-analyst, seo-technical-health-auditor, and seo-content-opportunity-engine. Use when Codex needs one beginner-friendly entrypoint to check dependencies, prepare or reuse an analytics workspace, run data, technical, and content modules in order, merge findings into a deduplicated P0/P1/P2 queue, track human approval, or produce daily exceptions, weekly actions, monthly review, and a machine-readable SEO operations status.
+description: Run a self-contained, read-only independent-site SEO workflow with embedded GSC/GA4 analytics, technical health, PageSpeed, HTML fallback, content opportunity, and operations queue modules. Use when Codex needs one beginner-friendly Skill to prepare or reuse an analytics workspace, run the modules in order, merge findings into 1-5 prioritized actions, track human approval, or produce daily exceptions, weekly actions, monthly review, and a machine-readable SEO operations status without requiring three additional Skill installations.
 ---
 
 # SEO Ops Orchestrator
 
 Use this skill as the control plane. Keep external changes disabled; orchestration authorizes data collection and proposal generation only.
 
-## 小白模式：只调用这一个 Skill
+## 小白模式：只安装、只调用这一个 Skill
 
-用户安装以下四个 Skill 后，日常只需要调用本 Skill：
-
-- `seo-gsc-ga4-analyst`
-- `seo-technical-health-auditor`
-- `seo-content-opportunity-engine`
-- `seo-ops-orchestrator`
+本 Skill 已内置数据分析、技术审计和内容机会三个模块。不要要求用户再安装另外三个 Skill。
 
 推荐用户直接说：
 
@@ -22,18 +17,29 @@ Use this skill as the control plane. Keep external changes disabled; orchestrati
 
 收到这种请求后：
 
-1. 检查四个 Skill 是否位于同一个 skills 根目录；缺失时列出缺少项和安装命令，取得用户同意后再安装。
-2. 优先复用已有 `seo-gsc-ga4-analyst` 工作区。没有工作区时，用该 Skill 的 `scaffold_seo_project.py` 在用户指定目录创建；仅询问缺少的站点 URL、GSC property、GA4 property ID 和本地凭证文件路径。
+1. 检查本 Skill 的 `modules/analytics`、`modules/technical` 和 `modules/content` 是否完整；不要把外部同名 Skill 当成依赖。
+2. 优先复用已有 GSC/GA4 工作区。没有工作区时，用 `scripts/scaffold_analytics.py` 在用户指定目录创建；仅询问缺少的站点 URL、GSC property、GA4 property ID 和本地凭证文件路径。
 3. 不要求用户在对话中粘贴密钥。让用户在本地 `.env` 填写配置，完成后再验证。
 4. 默认以当天日期创建输出目录，运行数据、技术、内容和总控模块。
 5. 最终先报告数据覆盖和阻断项，再给出最多 5 个动作。保留详细 CSV、Markdown 和 manifest 路径供追溯。
 6. 任何 CMS 写入、页面发布、重定向、像素或广告修改都停在 `proposed`，等待单独批准。
 
-已经完成首次配置的用户，下次只需要再次调用本 Skill，无需分别调用另外三个 Skill。
+已经完成首次配置的用户，下次只需要再次调用本 Skill。
+
+如果用户暂时没有 GSC/GA4 权限，可以先运行内置技术模块建立公开网页基线。此时必须把数据与内容状态标为 `unknown/not_configured`，不能输出伪完整的内容增长结论。
+
+## 首次创建数据工作区
+
+```bash
+python3 <skill-dir>/scripts/scaffold_analytics.py \
+  --target /absolute/path/to/seo-workspace
+```
+
+随后把 `.env.example` 复制为本地 `.env` 并填写配置。凭证只保存在本地文件中。
 
 ## End-to-end run
 
-Use an existing `$seo-gsc-ga4-analyst` workspace with local `.env` and `.venv`:
+Use an existing GSC/GA4 workspace with local `.env` and `.venv`:
 
 ```bash
 python3 <skill-dir>/scripts/run_pipeline.py \
