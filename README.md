@@ -1,5 +1,7 @@
 # 独立站 SEO 自动化总控 Skill
 
+[虎皮叔叔 · hupishushu.com](https://hupishushu.com/) · [项目介绍](https://hupishushu.com/projects/seo-ops-orchestrator/) · [中文使用指南](https://hupishushu.com/skills/seo-ops-orchestrator/)
+
 `seo-ops-orchestrator` 是整套独立站 SEO 工作流的唯一日常入口。
 
 只需安装这一个 Skill。它已内置 GSC/GA4 分析、技术巡检、PageSpeed/HTML 回退、内容任务和统一队列，最后只给出少量可执行动作。
