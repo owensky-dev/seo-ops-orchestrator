@@ -1,6 +1,8 @@
 # 独立站 SEO 自动化总控 Skill
 
-[虎皮叔叔 · hupishushu.com](https://hupishushu.com/) · [项目介绍](https://hupishushu.com/projects/seo-ops-orchestrator/) · [中文使用指南](https://hupishushu.com/skills/seo-ops-orchestrator/)
+<!-- hupishushu:links:start -->
+[虎皮叔叔 · hupishushu.com](https://hupishushu.com/) · [项目介绍](https://hupishushu.com/projects/seo-ops-orchestrator/) · [使用指南](https://hupishushu.com/skills/seo-ops-orchestrator/)
+<!-- hupishushu:links:end -->
 
 `seo-ops-orchestrator` 是整套独立站 SEO 工作流的唯一日常入口。
 
