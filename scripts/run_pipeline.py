@@ -79,9 +79,12 @@ def main() -> int:
             for command in commands:
                 steps.append(run(command, cwd=analytics))
 
+        strategy = output_root / "strategic_pages.json"
+        steps.append(run([sys.executable, str(skill_root / "modules/analytics/strategic_pages.py"),
+                          args.site, str(analytics), str(strategy)]))
         technical_command = [
             sys.executable,
-            str(technical_script),
+            str(technical_script), "--strategy", str(strategy),
             "--site", args.site,
             "--output-dir", str(technical_output),
             "--max-urls", str(args.max_urls),
@@ -115,14 +118,14 @@ def main() -> int:
             "--gsc-raw", str(analytics / "data/raw/gsc_90d.csv"),
             "--technical-findings", str(technical_output / "technical_findings.csv"),
             "--site-name", args.site_name,
-            "--market", "US",
+            "--market", json.loads(strategy.read_text())["profile"].get("market", "US"),
             "--output-dir", str(content_output),
         ]
         steps.append(run(content_command))
 
         ops_command = [
             sys.executable,
-            str(ops_script),
+            str(ops_script), "--strategy", str(strategy),
             "--site", args.site,
             "--analytics-workspace", str(analytics),
             "--technical-dir", str(technical_output),

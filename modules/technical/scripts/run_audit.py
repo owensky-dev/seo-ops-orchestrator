@@ -546,6 +546,18 @@ def select_urls(site: str, candidates: list[str], limit: int) -> list[str]:
     return chosen
 
 
+def strategic_sample(site, candidates, limit, pages):
+    if not pages:
+        return select_urls(site, candidates, limit)
+    allowed = set(candidates)
+    first = [normalize_url(site)]
+    for url, info in pages.items():
+        if info["tier"] in ("S", "A") and (url in allowed or info["pinned"]) and same_site(url, site):
+            if url not in first and (info["tier"] == "S" or len(first) < max(1, limit * 3 // 4)):
+                first.append(url)
+    return list(dict.fromkeys(first + select_urls(site, candidates, limit)))[:limit]
+
+
 def finding(check: str, url: str, status: str, priority: str, category: str, evidence: str, recommendation: str, source: str, observed_at: str) -> dict:
     digest = hashlib.sha1(f"{check}|{url}|{source}".encode()).hexdigest()[:12]
     return {
@@ -1097,6 +1109,39 @@ def build_action_plan(findings: list[dict], pagespeed_rows: list[dict], site_pla
     return sorted(actions, key=lambda item: (PRIORITY_RANK.get(item["priority"], 9), item["scope"], item["action_id"]))
 
 
+def group_template_actions(actions):
+    groups = {}
+    for action in actions:
+        url, kind = action["scope"], action["action_type"]
+        template = urllib.parse.urlsplit(url).path.strip("/").split("/")[0]
+        if template == "blogs" and len(urllib.parse.urlsplit(url).path.strip("/").split("/")) > 2:
+            template = "articles"
+        if template not in {"products", "articles", "blogs", "collections", "pages"} or kind not in {
+            "image_alt", "structured_data", "mobile_viewport", "title", "meta_description", "page_h1"
+        }:
+            key = (action["action_id"],)
+        else:
+            evidence = action["evidence"]
+            symptom = action["action"]
+            if kind == "page_h1":
+                symptom = evidence.split("; values=")[0]
+            elif re.match(r"^\d+ characters", evidence) and kind in {"title", "meta_description"}:
+                symptom = "short" if int(evidence.split()[0]) < (15 if kind == "title" else 50) else "long"
+            key = (template, kind, action["priority"], symptom)
+        groups.setdefault(key, []).append(action)
+    result = []
+    for key, items in groups.items():
+        urls = list(dict.fromkeys(a["scope"] for a in items))
+        item = dict(items[0], affected_urls=json.dumps(urls), affected_count=len(urls))
+        if len(urls) > 1:
+            item["action_id"] = "group-" + hashlib.sha1(str((key, sorted(urls))).encode()).hexdigest()[:10]
+            item["action"] = f"{key[0]} 样本 {len(urls)} 页，先核实是否共用模板，再逐页复查。{item['action']}"
+            item["evidence"] = "同类现象，模板原因待验证。首例 " + item["evidence"]
+            item["steps"] = "先核对模板与页面字段，原因不同则拆开处理。" + item["steps"]
+        result.append(item)
+    return result
+
+
 def build_report(site: str, manifest: dict, findings: list[dict], affected: list[dict], pagespeed_rows: list[dict], actions: list[dict]) -> str:
     abnormal = [row for row in findings if row["status"] == "abnormal"]
     unknown = [row for row in findings if row["status"] == "unknown"]
@@ -1133,7 +1178,7 @@ def build_report(site: str, manifest: dict, findings: list[dict], affected: list
             f"### {action['action_id']} · {action['priority']} · {action['action']}",
             "",
             f"- 负责人：{action['owner']}",
-            f"- 改动范围：{action['scope']}",
+            f"- 改动范围：{action.get('affected_urls', action['scope'])}",
             f"- 为什么做：{action['evidence']}",
             f"- 执行步骤：{action['steps']}",
             f"- 验收标准：{action['acceptance']}",
@@ -1186,6 +1231,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--site", required=True)
     parser.add_argument("--output-dir", required=True)
+    parser.add_argument("--strategy")
     parser.add_argument("--max-urls", type=int, default=100)
     parser.add_argument("--max-sitemaps", type=int, default=50)
     parser.add_argument("--timeout", type=float, default=25.0)
@@ -1249,7 +1295,11 @@ def main() -> int:
 
     sitemap = discover_sitemaps(site, robots_text, args.timeout, args.max_sitemaps, args.retries)
     candidates = sitemap["urls"] or [site]
-    selected = select_urls(site, candidates, args.max_urls)
+    strategy = json.loads(Path(args.strategy).read_text()) if args.strategy else {}
+    if strategy and normalize_url(strategy["site"]) != site:
+        parser.error("Strategy site mismatch")
+    targets = strategy.get("pages", {})
+    selected = strategic_sample(site, candidates, args.max_urls, targets)
     sitemap_set = set(sitemap["urls"])
 
     pages = []
@@ -1324,13 +1374,17 @@ def main() -> int:
     parsed_pages = [page for page in pages if page.get("parsed")]
     platform_counts = Counter(page["parsed"].get("platform", "generic") for page in parsed_pages)
     site_platform = platform_counts.most_common(1)[0][0] if platform_counts else "generic"
+    audited = {page["requested_url"] for page in parsed_pages if page["requested_url"] == page["effective_final_url"]}
+    strategic = {u for u, v in targets.items() if v["tier"] in ("S", "A")}
+    revenue = sum(v["revenue"] or 0 for v in targets.values())
+    covered = sum(targets[u]["revenue"] or 0 for u in audited & targets.keys())
     incoming = Counter()
     crawled_urls = {page.get("effective_final_url") or page["response"]["final_url"] for page in parsed_pages}
     for page in parsed_pages:
         for link in page["parsed"]["links"]:
             if link in crawled_urls:
                 incoming[link] += 1
-    full_sitemap_coverage = bool(sitemap["urls"]) and sitemap["complete"] and len(sitemap["urls"]) <= len(selected)
+    full_sitemap_coverage = bool(sitemap["urls"]) and sitemap["complete"] and sitemap_set.issubset(crawled_urls)
     for page in parsed_pages:
         url = page.get("effective_final_url") or page["response"]["final_url"]
         if url == normalize_url(site):
@@ -1415,7 +1469,7 @@ def main() -> int:
             "evidence": " | ".join(item["evidence"][:5]),
         })
     affected.sort(key=lambda row: (PRIORITY_RANK.get(row["highest_priority"], 9), row["url"]))
-    actions = build_action_plan(findings, pagespeed_rows, site_platform)
+    actions = group_template_actions(build_action_plan(findings, pagespeed_rows, site_platform))
 
     successful_pages = sum(1 for page in pages if page["response"]["status_code"] == 200)
     html_unknown_only = bool(pages) and all(page["response"]["status_code"] in {0, 429, 503} for page in pages)
@@ -1494,6 +1548,10 @@ def main() -> int:
         },
         "sources": source_status,
         "coverage": {
+            "strategic_total": len(strategic), "strategic_audited": len(strategic & audited),
+            "strategic_missing": sorted(strategic - audited),
+            "eligible_revenue": round(revenue, 2), "covered_revenue": round(covered, 2),
+            "revenue_coverage": round(covered / revenue, 5) if revenue else None,
             "sitemap_urls_total": len(sitemap["urls"]),
             "sitemap_complete": sitemap["complete"],
             "selected_urls": len(selected),
@@ -1519,7 +1577,7 @@ def main() -> int:
     write_csv(Path(output_paths["affected_urls"]), affected, ["url", "highest_priority", "abnormal_checks", "unknown_checks", "evidence"])
     write_csv(Path(output_paths["technical_action_plan"]), actions, [
         "action_id", "priority", "status", "action_type", "owner", "scope", "action", "evidence", "steps",
-        "acceptance", "verification", "approval_required", "approval_action",
+        "acceptance", "verification", "approval_required", "approval_action", "affected_count", "affected_urls",
     ])
     write_csv(Path(output_paths["html_samples"]), html_rows, [
         "url", "final_url", "direct_http_status", "provider", "source_observed_at", "html_bytes", "title",

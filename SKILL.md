@@ -93,3 +93,15 @@ Read [references/data-contract.md](references/data-contract.md) before changing 
 - Every proposed external change must have `approval_required=true` and remain `proposed` until a human records approval and execution.
 - Keep third-party estimates separate from GSC/GA4 first-party data. Optional adapters may fail without blocking the core first-party workflow.
 - Treat stale, missing, partial, and unknown sources explicitly; do not reuse old data when the user asked for a refresh.
+
+## Business-first sampling and weekly ranking
+
+Read optional `seo_business.json` from the analytics workspace. Reuse confirmed values, never invent margins or priorities. Example:
+
+```json
+{"cms":"Shopify","market":"US","goal":"Increase organic orders","priority_urls":["/collections/example"]}
+```
+
+Only list public, same-origin, query-free URLs. Use the goal and market when interpreting results. The pipeline builds `strategic_pages.json` from existing page aggregates. Verify the analytics window before reuse. For separate queue runs pass the same file with `--strategy`. Keep this file private.
+
+Report S/A coverage, missing URLs and historical positive landing-page revenue coverage. Preserve the priority gate, then rank by business value (30), search opportunity (25), severity (20), observed reach (15) and estimated ease (10). Scores are heuristics. Review sampled groups before assuming a common cause. Never claim revenue lift from a coverage change.

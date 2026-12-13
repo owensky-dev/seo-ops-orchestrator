@@ -124,6 +124,7 @@ def write_csv(path: Path, rows: list[dict], columns: list[str]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--strategy")
     parser.add_argument("--site", required=True)
     parser.add_argument("--analytics-workspace", required=True)
     parser.add_argument("--technical-dir", required=True)
@@ -189,6 +190,17 @@ def main() -> int:
             "source_run_id": "",
         })
 
+    strategy = json.loads(Path(args.strategy).read_text()) if args.strategy else {}
+    if strategy and strategy["site"].rstrip("/") != args.site.rstrip("/"):
+        parser.error("Strategy site mismatch")
+    pages = strategy.get("pages", {})
+    plan = read_csv(technical / "technical_action_plan.csv")
+    if plan and len(plan) != technical_manifest.get("counts", {}).get("action_items", len(plan)):
+        raise ValueError("Technical action count mismatch")
+    if plan:
+        technical_rows = [dict(item, url=item["scope"], check=item["action_type"],
+            recommendation=item["action"], source="technical_action_plan:" + item["action_id"],
+            status="abnormal") for item in plan]
     seen_technical = set()
     for row in technical_rows:
         if row.get("status") != "abnormal":
@@ -202,16 +214,17 @@ def main() -> int:
             "task_id": make_id("technical", key[0], key[1]),
             "priority": priority or "P2",
             "impact_score": {"P0": 100, "P1": 80, "P2": 50, "P3": 20}.get(priority or "P2", 50),
-            "task_type": "technical",
+            "task_type": "technical", "operation": key[1],
             "status": "proposed",
             "approval_required": "true",
-            "owner": owner_for(row.get("category", ""), "technical"),
+            "owner": row.get("owner") or owner_for(row.get("category", ""), "technical"),
+            "affected_urls": row.get("affected_urls") or json.dumps([key[0]]),
             "due_date": due_date(priority or "P2", today),
             "url": row.get("url", ""),
             "source": row.get("source", "technical"),
             "evidence": row.get("evidence", ""),
             "recommended_action": row.get("recommendation", "Review and resolve the verified technical issue."),
-            "acceptance_metric": f"{row.get('check', 'technical check')} status=normal on rerun",
+            "acceptance_metric": row.get("acceptance") or f"{row.get('check', 'technical check')} status=normal on rerun",
             "source_run_id": technical_manifest.get("run_id", ""),
         })
 
@@ -228,7 +241,7 @@ def main() -> int:
             "task_id": make_id("content", url, decision + row.get("target_query", "")),
             "priority": priority or "P2",
             "impact_score": float(row.get("priority_score") or 0),
-            "task_type": "content",
+            "task_type": "content", "operation": decision,
             "status": "proposed",
             "approval_required": "true",
             "owner": "content_owner",
@@ -240,6 +253,30 @@ def main() -> int:
             "acceptance_metric": row.get("acceptance_metric", "14/28-day first-party SEO metrics"),
             "source_run_id": content_manifest.get("run_id", ""),
         })
+
+    for row in queue:
+        if row["task_type"] == "data_health":
+            continue
+        urls = json.loads(row.setdefault("affected_urls", json.dumps([row["url"]])))
+        row["affected_count"] = len(urls)
+        if not pages:
+            continue
+        signals = [pages[u] for u in urls if u in pages]
+        value = max((v["value"] for v in signals), default=.25)
+        demand = max((v["opportunity"] for v in signals), default=min(1, row["impact_score"]/100) if row["task_type"] == "content" else 0)
+        severity = {"P0":1,"P1":.8,"P2":.5,"P3":.2}.get(row["priority"],0)
+        reach = min(1, len(urls)/10)
+        # Rough implementation effort by work type, not a measured time estimate.
+        ease = .5
+        if row["task_type"] == "content":
+            ease = .8 if row["operation"] == "update" else .3
+        elif row["task_type"] == "technical":
+            ease = .8 if row["operation"] in {"title", "meta_description"} else .4
+        row["impact_score"] = round(30*value + 25*demand + 20*severity + 15*reach + 10*ease, 2)
+        revenue = sum(v["revenue"] or 0 for v in signals)
+        row["basis"] = f"历史收入 {revenue:.2f}" if revenue else "未见正收入，按其他信号" if signals else "无匹配页数据"
+        row["basis"] += f"，商业权重 {value:.2f}，搜索机会 {demand:.2f}，{len(urls)} 页，易实施度估计 {ease:.1f}"
+        row["evidence"] += " | " + row["basis"]
 
     # Keep the most urgent duplicate for the same task type, URL, and action text.
     deduped = {}
@@ -254,7 +291,7 @@ def main() -> int:
     verified_p0 = any(row["priority"] == "P0" and row["task_type"] != "data_health" for row in queue)
     overall_status = "abnormal" if verified_p0 or source_problem else ("abnormal" if queue else "normal")
 
-    columns = ["task_id", "priority", "impact_score", "task_type", "status", "approval_required", "owner", "due_date", "url", "source", "evidence", "recommended_action", "acceptance_metric", "source_run_id"]
+    columns = ["task_id", "priority", "impact_score", "task_type", "status", "approval_required", "owner", "due_date", "url", "source", "evidence", "recommended_action", "acceptance_metric", "source_run_id", "affected_count", "affected_urls", "basis"]
     write_csv(output / "seo_action_queue.csv", queue, columns)
 
     daily_items = [row for row in queue if row["priority"] == "P0" or row["task_type"] == "data_health"]
@@ -284,10 +321,15 @@ def main() -> int:
         "| 优先级 | 负责人 | URL | 建议动作 | 验收指标 |",
         "|---|---|---|---|---|",
     ]
+    coverage = technical_manifest.get("coverage", {})
+    if "strategic_total" in coverage and pages:
+        ratio = coverage["revenue_coverage"]
+        display = f"{ratio:.1%}" if ratio is not None else "未知"
+        weekly.insert(3, f"- 战略页已核验 {coverage['strategic_audited']}/{coverage['strategic_total']}，公开落地页历史正收入覆盖 {display}，未核验清单见技术清单 strategic_missing。")
     weekly_actions = [row for row in queue if row["task_type"] != "data_health"][:5]
     if weekly_actions:
         for row in weekly_actions:
-            weekly.append(f"| {row['priority']} | {row['owner']} | {row['url']} | {row['recommended_action'].replace('|', '/')} | {row['acceptance_metric'].replace('|', '/')} |")
+            weekly.append(f"| {row['priority']} | {row['owner']} | {row['url']} | {row['recommended_action'].replace('|', '/')} {row.get('basis', '')} | {row['acceptance_metric'].replace('|', '/')} |")
     else:
         weekly.append("| - | - | - | 先恢复数据源或本周无新增动作 | - |")
     (output / "seo_weekly_actions.md").write_text("\n".join(weekly) + "\n", encoding="utf-8")

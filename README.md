@@ -87,3 +87,7 @@ python3 ~/.codex/skills/seo-ops-orchestrator/scripts/run_pipeline.py \
 ## 许可证
 
 MIT License
+
+## 商业页面优先审计
+
+按历史收入、加购、结账和搜索机会选择页面。可在分析工作区用 seo_business.json 的 priority_urls 指定新品。周报保留 1–5 个行动，显示历史收入覆盖率和抽样范围。已有旧工作区请在新目录生成新版数据模板，保留原始数据与本地配置。
